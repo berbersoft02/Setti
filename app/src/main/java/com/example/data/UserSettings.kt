@@ -39,10 +39,19 @@ data class UserSettings(
     }
 
     /**
+     * Calculates how many glasses (capped at [dailyGoalGlasses]) have been consumed.
+     */
+    fun getGlassesDrunkCount(consumedMl: Int): Int {
+        if (glassSizeMl <= 0 || consumedMl <= 0 || dailyGoalGlasses <= 0) return 0
+        return (consumedMl / glassSizeMl).coerceAtMost(dailyGoalGlasses)
+    }
+
+    /**
      * Determines whether the given hour of the day (0..23) falls within quiet hours.
      * Handles intervals that span across midnight (e.g. 21h to 9h) or within the same day.
      */
     fun isInQuietHours(hour: Int): Boolean {
+        if (hour !in 0..23) return false
         if (quietHoursStart == quietHoursEnd) return false
         return if (quietHoursStart > quietHoursEnd) {
             // Span across midnight (e.g. 21h to 9h)
@@ -51,5 +60,33 @@ data class UserSettings(
             // Same day range (e.g. 1h to 6h)
             hour in quietHoursStart until quietHoursEnd
         }
+    }
+
+    /**
+     * Returns the number of whole hours remaining until quiet hours end,
+     * or null if [currentHour] is outside quiet hours.
+     */
+    fun hoursUntilQuietHoursEnd(currentHour: Int): Int? {
+        if (!isInQuietHours(currentHour)) return null
+        return if (currentHour < quietHoursEnd) {
+            quietHoursEnd - currentHour
+        } else {
+            (24 - currentHour) + quietHoursEnd
+        }
+    }
+
+    /**
+     * Returns a sanitized copy with all numeric bounds and text fields normalized.
+     */
+    fun sanitized(): UserSettings {
+        return copy(
+            dailyGoalGlasses = dailyGoalGlasses.coerceIn(1, 25),
+            glassSizeMl = glassSizeMl.coerceIn(50, 1000),
+            userName = userName.trim().ifBlank { "Setti" },
+            reminderIntervalMinutes = reminderIntervalMinutes.coerceAtLeast(15),
+            quietHoursStart = quietHoursStart.coerceIn(0, 23),
+            quietHoursEnd = quietHoursEnd.coerceIn(0, 23),
+            emergencyContactPhone = emergencyContactPhone.trim()
+        )
     }
 }

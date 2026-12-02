@@ -95,4 +95,67 @@ class UserSettingsTest {
         assertFalse(settings.isInQuietHours(8))
         assertFalse(settings.isInQuietHours(12))
     }
+
+    @Test
+    fun isInQuietHours_invalidHour_returnsFalse() {
+        val settings = UserSettings(quietHoursStart = 21, quietHoursEnd = 9)
+        assertFalse(settings.isInQuietHours(-1))
+        assertFalse(settings.isInQuietHours(24))
+    }
+
+    @Test
+    fun getGlassesDrunkCount_handlesZeroAndBoundsSafely() {
+        val standard = UserSettings(dailyGoalGlasses = 8, glassSizeMl = 250)
+        assertEquals(0, standard.getGlassesDrunkCount(0))
+        assertEquals(0, standard.getGlassesDrunkCount(-100))
+        assertEquals(3, standard.getGlassesDrunkCount(750))
+        assertEquals(8, standard.getGlassesDrunkCount(3000))
+
+        val zeroGlassSize = UserSettings(dailyGoalGlasses = 8, glassSizeMl = 0)
+        assertEquals(0, zeroGlassSize.getGlassesDrunkCount(500))
+
+        val zeroGoal = UserSettings(dailyGoalGlasses = 0, glassSizeMl = 250)
+        assertEquals(0, zeroGoal.getGlassesDrunkCount(500))
+    }
+
+    @Test
+    fun hoursUntilQuietHoursEnd_calculatesRemainingHoursAcrossMidnightAndSameDay() {
+        val nightSettings = UserSettings(quietHoursStart = 21, quietHoursEnd = 9)
+        assertEquals(12, nightSettings.hoursUntilQuietHoursEnd(21))
+        assertEquals(11, nightSettings.hoursUntilQuietHoursEnd(22))
+        assertEquals(9, nightSettings.hoursUntilQuietHoursEnd(0))
+        assertEquals(1, nightSettings.hoursUntilQuietHoursEnd(8))
+        assertEquals(null, nightSettings.hoursUntilQuietHoursEnd(9))
+        assertEquals(null, nightSettings.hoursUntilQuietHoursEnd(15))
+
+        val sameDaySettings = UserSettings(quietHoursStart = 1, quietHoursEnd = 6)
+        assertEquals(5, sameDaySettings.hoursUntilQuietHoursEnd(1))
+        assertEquals(2, sameDaySettings.hoursUntilQuietHoursEnd(4))
+        assertEquals(null, sameDaySettings.hoursUntilQuietHoursEnd(6))
+
+        val disabledSettings = UserSettings(quietHoursStart = 8, quietHoursEnd = 8)
+        assertEquals(null, disabledSettings.hoursUntilQuietHoursEnd(8))
+    }
+
+    @Test
+    fun sanitized_clampsNumericFieldsAndTrimsText() {
+        val dirty = UserSettings(
+            dailyGoalGlasses = 99,
+            glassSizeMl = 10,
+            userName = "   ",
+            reminderIntervalMinutes = 5,
+            quietHoursStart = -3,
+            quietHoursEnd = 30,
+            emergencyContactPhone = "  +33612345678  "
+        )
+
+        val clean = dirty.sanitized()
+        assertEquals(25, clean.dailyGoalGlasses)
+        assertEquals(50, clean.glassSizeMl)
+        assertEquals("Setti", clean.userName)
+        assertEquals(15, clean.reminderIntervalMinutes)
+        assertEquals(0, clean.quietHoursStart)
+        assertEquals(23, clean.quietHoursEnd)
+        assertEquals("+33612345678", clean.emergencyContactPhone)
+    }
 }

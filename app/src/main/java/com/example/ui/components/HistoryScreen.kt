@@ -38,11 +38,11 @@ fun HistoryScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var customAmountText by remember { mutableStateOf("250") }
 
-    val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+    val todayStr = HydrationAnalytics.formatDate(System.currentTimeMillis())
     val todayLogs = allLogs.filter { it.dateString == todayStr }
     val totalTodayMl = todayLogs.sumOf { it.amountMl }
     val targetMl = userSettings.totalGoalMl
-    val isGoalAchieved = totalTodayMl >= targetMl
+    val isGoalAchieved = targetMl > 0 && totalTodayMl >= targetMl
     val stats = remember(allLogs, targetMl, todayStr) {
         HydrationAnalytics.computeStats(allLogs, targetMl, todayStr)
     }
@@ -371,6 +371,9 @@ fun HistoryScreen(
 
     // Add Manual Water Log Dialog
     if (showAddDialog) {
+        val parsedAmount = customAmountText.toIntOrNull()
+        val isAmountValid = parsedAmount != null && parsedAmount in 1..5000
+
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             title = {
@@ -395,7 +398,15 @@ fun HistoryScreen(
                         value = customAmountText,
                         onValueChange = { customAmountText = it.filter { char -> char.isDigit() } },
                         label = { Text("Quantité (ml)") },
-                        modifier = Modifier.fillMaxWidth(),
+                        isError = !isAmountValid,
+                        supportingText = {
+                            if (!isAmountValid) {
+                                Text("Entrez une valeur entre 1 et 5000 ml")
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("input_manual_amount"),
                         singleLine = true
                     )
                 }
@@ -403,14 +414,17 @@ fun HistoryScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val amount = customAmountText.toIntOrNull() ?: 250
-                        onAddCustomLog(amount)
-                        showAddDialog = false
+                        parsedAmount?.let { amount ->
+                            onAddCustomLog(amount)
+                            showAddDialog = false
+                        }
                     },
+                    enabled = isAmountValid,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
+                    ),
+                    modifier = Modifier.testTag("btn_confirm_manual_log")
                 ) {
                     Text("Valider")
                 }

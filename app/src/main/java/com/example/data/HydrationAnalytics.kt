@@ -313,4 +313,46 @@ object HydrationAnalytics {
             HydrationStatus.NEEDS_HYDRATION
         }
     }
+
+    /**
+     * Formats the next reminder status banner based on reminder settings and quiet hours.
+     */
+    fun formatReminderStatus(currentHour: Int, settings: UserSettings): String {
+        if (!settings.reminderEnabled) {
+            return "🔕 Rappels désactivés"
+        }
+
+        val hoursUntilEnd = settings.hoursUntilQuietHoursEnd(currentHour)
+        if (hoursUntilEnd != null) {
+            return if (hoursUntilEnd > 1) {
+                "🔕 Silence (dans ${hoursUntilEnd}h)"
+            } else {
+                "🔕 Silence (bientôt)"
+            }
+        }
+
+        val intervalMinutes = settings.reminderIntervalMinutes.coerceAtLeast(15)
+        val hoursInterval = intervalMinutes / 60
+        val minutesRemainder = intervalMinutes % 60
+
+        return when {
+            hoursInterval > 0 && minutesRemainder > 0 ->
+                "⏰ Prochain rappel dans ${hoursInterval}h${minutesRemainder}min"
+            hoursInterval > 0 ->
+                "⏰ Prochain rappel dans ${hoursInterval}h"
+            else ->
+                "⏰ Prochain rappel dans ${minutesRemainder}min"
+        }
+    }
+
+    /**
+     * Formats a concise human-readable summary of quiet hours configuration.
+     */
+    fun formatQuietHoursSummary(startHour: Int, endHour: Int): String {
+        return if (startHour == endHour) {
+            "Heures silencieuses désactivées"
+        } else {
+            "Silence actif de ${startHour}h à ${endHour}h"
+        }
+    }
 }
