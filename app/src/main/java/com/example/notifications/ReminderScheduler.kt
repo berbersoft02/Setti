@@ -56,6 +56,8 @@ object ReminderScheduler {
                 ExistingPeriodicWorkPolicy.KEEP,
                 emergencyRequest
             )
+        } else {
+            workManager.cancelUniqueWork("emergency_check_work")
         }
     }
 

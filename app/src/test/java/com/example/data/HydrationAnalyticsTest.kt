@@ -420,4 +420,40 @@ class HydrationAnalyticsTest {
             HydrationAnalytics.getHydrationStatus(400, 2000, 2L, false)
         )
     }
+
+    // --- Reminder & Quiet Hours Formatting Tests ---
+
+    @Test
+    fun formatReminderStatus_handlesDisabledQuietHoursAndIntervals() {
+        val disabled = UserSettings(reminderEnabled = false)
+        assertEquals("🔕 Rappels désactivés", HydrationAnalytics.formatReminderStatus(14, disabled))
+
+        val nightSettings = UserSettings(
+            reminderEnabled = true,
+            reminderIntervalMinutes = 120,
+            quietHoursStart = 21,
+            quietHoursEnd = 9
+        )
+        assertEquals("🔕 Silence (dans 11h)", HydrationAnalytics.formatReminderStatus(22, nightSettings))
+        assertEquals("🔕 Silence (bientôt)", HydrationAnalytics.formatReminderStatus(8, nightSettings))
+        assertEquals("⏰ Prochain rappel dans 2h", HydrationAnalytics.formatReminderStatus(14, nightSettings))
+
+        val mixedInterval = nightSettings.copy(reminderIntervalMinutes = 90)
+        assertEquals("⏰ Prochain rappel dans 1h30min", HydrationAnalytics.formatReminderStatus(14, mixedInterval))
+
+        val shortInterval = nightSettings.copy(reminderIntervalMinutes = 10)
+        assertEquals("⏰ Prochain rappel dans 15min", HydrationAnalytics.formatReminderStatus(14, shortInterval))
+    }
+
+    @Test
+    fun formatQuietHoursSummary_formatsActiveAndDisabledStates() {
+        assertEquals(
+            "Silence actif de 21h à 9h",
+            HydrationAnalytics.formatQuietHoursSummary(21, 9)
+        )
+        assertEquals(
+            "Heures silencieuses désactivées",
+            HydrationAnalytics.formatQuietHoursSummary(8, 8)
+        )
+    }
 }

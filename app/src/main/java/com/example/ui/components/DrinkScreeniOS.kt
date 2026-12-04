@@ -9,9 +9,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.HydrationAnalytics
 import com.example.data.UserSettings
 import com.example.data.WaterLog
 import kotlinx.coroutines.launch
@@ -59,9 +63,10 @@ fun DrinkScreeniOS(
     val goalMl = userSettings.totalGoalMl
     val glassSizeMl = userSettings.glassSizeMl
 
-    val progressFraction = (totalDrunkMl.toFloat() / goalMl.toFloat()).coerceIn(0f, 1f)
-    val glassesDrunk = (totalDrunkMl / glassSizeMl).coerceAtMost(userSettings.dailyGoalGlasses)
+    val progressFraction = if (goalMl > 0) (totalDrunkMl.toFloat() / goalMl.toFloat()).coerceIn(0f, 1f) else 0f
+    val glassesDrunk = userSettings.getGlassesDrunkCount(totalDrunkMl)
     val glassesRemaining = (userSettings.dailyGoalGlasses - glassesDrunk).coerceAtLeast(0)
+    val spokenUserName = userSettings.userName.trim().ifBlank { "Setti" }
 
     // Animation fluide du remplissage de l'eau
     val animatedProgress by animateFloatAsState(
@@ -128,34 +133,7 @@ fun DrinkScreeniOS(
 
     // Calcul du temps avant la prochaine alarme
     val currentHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-    val isQuietHours = currentHour >= userSettings.quietHoursStart || currentHour < userSettings.quietHoursEnd
-
-    val nextAlarmText = if (isQuietHours) {
-        // En période silencieuse - prochaine alarme à la fin des quiet hours
-        val hoursUntilEnd = if (currentHour >= userSettings.quietHoursStart) {
-            (24 - currentHour) + userSettings.quietHoursEnd
-        } else {
-            userSettings.quietHoursEnd - currentHour
-        }
-        if (hoursUntilEnd > 1) {
-            "🔕 Silence (dans ${hoursUntilEnd}h)"
-        } else {
-            "🔕 Silence (bientôt)"
-        }
-    } else {
-        // Calcul basé sur l'intervalle de rappel
-        val intervalMinutes = userSettings.reminderIntervalMinutes
-        val hoursInterval = intervalMinutes / 60
-        val minutesRemainder = intervalMinutes % 60
-
-        if (hoursInterval > 0 && minutesRemainder > 0) {
-            "⏰ Prochain rappel dans ${hoursInterval}h${minutesRemainder}min"
-        } else if (hoursInterval > 0) {
-            "⏰ Prochain rappel dans ${hoursInterval}h"
-        } else {
-            "⏰ Prochain rappel dans ${minutesRemainder}min"
-        }
-    }
+    val nextAlarmText = HydrationAnalytics.formatReminderStatus(currentHour, userSettings)
 
     // Animation pulsante pour le bouton
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
@@ -274,20 +252,21 @@ fun DrinkScreeniOS(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Logo de l'app - PLUS GROS
+            // Logo de l'app
             Image(
                 painter = painterResource(id = R.mipmap.ic_launcher),
                 contentDescription = "Logo Setti",
                 modifier = Modifier
-                    .size(180.dp)  // 120 → 180
+                    .size(136.dp)
                     .shadow(
-                        elevation = 24.dp,  // 16 → 24
+                        elevation = 24.dp,
                         shape = CircleShape,
                         ambientColor = Color.Black.copy(alpha = 0.4f),
                         spotColor = Color.White.copy(alpha = 0.5f)
@@ -337,7 +316,7 @@ fun DrinkScreeniOS(
                             rippleTrigger++
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             tts?.speak(
-                                "Bravo Setti ! Tu as bu ton eau !",
+                                "Bravo $spokenUserName ! Tu as bu ton eau !",
                                 TextToSpeech.QUEUE_FLUSH,
                                 null,
                                 "drink_feedback"
@@ -698,6 +677,27 @@ fun DrinkScreeniOS(
                             )
                         )
                     )
+
+                    TextButton(
+                        onClick = { onUndoLast(todayLogs.first().id) },
+                        modifier = Modifier.testTag("btn_undo_last_drink"),
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Annuler le dernier verre",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
+                    }
                 }
             }
 
@@ -737,9 +737,7 @@ fun DrinkScreeniOS(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

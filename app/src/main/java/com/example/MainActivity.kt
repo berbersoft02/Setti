@@ -25,7 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ui.components.DrinkScreen
+import com.example.data.UserSettings
+import com.example.data.WaterLog
 import com.example.ui.components.DrinkScreeniOS
 import com.example.ui.components.HistoryScreen
 import com.example.ui.components.OnboardingScreenNew
@@ -81,34 +82,102 @@ fun SettiFlowApp(viewModel: WaterViewModel = viewModel()) {
         }
     }
 
+    SettiFlowScaffold(
+        activeTab = activeTab,
+        userSettings = userSettings,
+        todayLogs = todayLogs,
+        allLogs = allLogs,
+        showReminderDialog = showReminderDialog,
+        snackbarHostState = snackbarHostState,
+        onTabSelected = { viewModel.setActiveTab(it) },
+        onDrinkWater = { amount -> viewModel.drinkWater(amount) },
+        onUndoLast = { id -> viewModel.removeLog(id) },
+        onSaveSettings = { settings ->
+            viewModel.updateSettings(settings)
+            viewModel.setActiveTab(0)
+        },
+        onOpenReminder = { viewModel.openReminderDialog() },
+        onConfirmReminderDrink = { viewModel.confirmReminderDrink() },
+        onSnoozeReminder = { viewModel.snoozeReminder() },
+        onCloseReminderDialog = { viewModel.closeReminderDialog() },
+        onFinishOnboarding = { settings -> viewModel.finishOnboarding(settings) }
+    )
+}
+
+@Composable
+fun SettiFlowScaffold(
+    activeTab: Int,
+    userSettings: UserSettings,
+    todayLogs: List<WaterLog>,
+    allLogs: List<WaterLog>,
+    showReminderDialog: Boolean,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onTabSelected: (Int) -> Unit,
+    onDrinkWater: (Int) -> Unit,
+    onUndoLast: (Int) -> Unit,
+    onSaveSettings: (UserSettings) -> Unit,
+    onOpenReminder: () -> Unit,
+    onConfirmReminderDrink: () -> Unit,
+    onSnoozeReminder: () -> Unit,
+    onCloseReminderDialog: () -> Unit,
+    onFinishOnboarding: (UserSettings) -> Unit
+) {
     if (!userSettings.onboardingCompleted) {
-        OnboardingScreenNew(onComplete = { settings -> viewModel.finishOnboarding(settings) })
+        OnboardingScreenNew(onComplete = onFinishOnboarding)
         return
     }
 
     Scaffold(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            if (activeTab != 0) {
+                SettiHeader(
+                    activeTab = activeTab,
+                    onTabSelected = onTabSelected,
+                    onOpenReminder = onOpenReminder
+                )
+            }
+        },
+        bottomBar = {
+            SettiBottomNavBar(
+                selectedTab = activeTab,
+                onTabSelected = onTabSelected
+            )
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            DrinkScreeniOS(
-                userSettings = userSettings,
-                todayLogs = todayLogs,
-                onDrinkWater = { amount -> viewModel.drinkWater(amount) },
-                onUndoLast = { id -> viewModel.removeLog(id) }
-            )
+            when (activeTab) {
+                0 -> DrinkScreeniOS(
+                    userSettings = userSettings,
+                    todayLogs = todayLogs,
+                    onDrinkWater = onDrinkWater,
+                    onUndoLast = onUndoLast
+                )
+                1 -> HistoryScreen(
+                    userSettings = userSettings,
+                    allLogs = allLogs,
+                    onDeleteLog = onUndoLast,
+                    onAddCustomLog = onDrinkWater
+                )
+                else -> SettingsScreen(
+                    userSettings = userSettings,
+                    onSaveSettings = onSaveSettings
+                )
+            }
         }
     }
 
     if (showReminderDialog) {
         ReminderDialog(
             userName = userSettings.userName,
-            onConfirmDrink = { viewModel.confirmReminderDrink() },
-            onSnooze = { viewModel.snoozeReminder() },
-            onDismiss = { viewModel.closeReminderDialog() }
+            onConfirmDrink = onConfirmReminderDrink,
+            onSnooze = onSnoozeReminder,
+            onDismiss = onCloseReminderDialog
         )
     }
 }

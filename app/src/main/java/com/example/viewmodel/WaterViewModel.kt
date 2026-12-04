@@ -76,6 +76,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun drinkWater(amountMl: Int = 250) {
+        if (amountMl <= 0) return
         viewModelScope.launch {
             repository.addWaterLog(amountMl)
             _toastMessage.value = "+$amountMl ml d'eau enregistré ! Bravo ! 💧"
@@ -91,16 +92,17 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateDailyGoalGlasses(glasses: Int) {
         val current = userSettings.value
-        val updated = current.copy(dailyGoalGlasses = glasses.coerceIn(1, 25))
+        val updated = current.copy(dailyGoalGlasses = glasses).sanitized()
         viewModelScope.launch {
             repository.updateSettings(updated)
-            _toastMessage.value = "Objectif mis à jour : $glasses verres (${glasses * current.glassSizeMl / 1000f} L)"
+            _toastMessage.value = "Objectif mis à jour : ${updated.dailyGoalGlasses} verres (${updated.totalGoalLiters} L)"
         }
     }
 
     fun updateSettings(newSettings: UserSettings) {
+        val sanitized = newSettings.sanitized()
         viewModelScope.launch {
-            repository.updateSettings(newSettings)
+            repository.updateSettings(sanitized)
             _toastMessage.value = "Réglages enregistrés !"
         }
     }
@@ -126,7 +128,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
 
     fun finishOnboarding(settings: UserSettings) {
         viewModelScope.launch {
-            repository.updateSettings(settings.copy(onboardingCompleted = true))
+            repository.updateSettings(settings.sanitized().copy(onboardingCompleted = true))
             _activeTab.value = 0
         }
     }
