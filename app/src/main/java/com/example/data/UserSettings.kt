@@ -89,4 +89,26 @@ data class UserSettings(
             emergencyContactPhone = emergencyContactPhone.trim()
         )
     }
+
+    /**
+     * Extracts the subset of settings that govern background reminder and safety schedules.
+     */
+    fun toReminderScheduleConfig(): ReminderScheduleConfig {
+        val clean = sanitized()
+        return ReminderScheduleConfig(
+            reminderEnabled = clean.reminderEnabled,
+            reminderIntervalMinutes = clean.reminderIntervalMinutes,
+            emergencyContactPhone = clean.emergencyContactPhone
+        )
+    }
 }
+
+/**
+ * Comparable configuration snapshot used to avoid resetting active WorkManager timers
+ * when unrelated profile or goal fields change.
+ */
+data class ReminderScheduleConfig(
+    val reminderEnabled: Boolean,
+    val reminderIntervalMinutes: Int,
+    val emergencyContactPhone: String
+)

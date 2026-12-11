@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
+import com.example.data.HydrationAnalytics
+import com.example.data.ReminderScheduleConfig
 import com.example.data.UserSettings
 import com.example.data.WaterLog
 import com.example.data.WaterRepository
@@ -12,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -49,13 +53,6 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                 initialValue = UserSettings()
             )
 
-        todayLogs = repository.getTodayLogs()
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000),
-                initialValue = emptyList()
-            )
-
         allLogs = repository.getAllLogs()
             .stateIn(
                 scope = viewModelScope,
@@ -63,11 +60,29 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                 initialValue = emptyList()
             )
 
-        // Keep scheduled water reminders in sync with the stored settings.
-        viewModelScope.launch {
-            repository.getUserSettings().collect { settings ->
-                settings?.let { ReminderScheduler.schedule(getApplication(), it) }
+        todayLogs = allLogs
+            .map { logs ->
+                val todayStr = HydrationAnalytics.formatDate(System.currentTimeMillis())
+                logs.filter { it.dateString == todayStr }
             }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
+
+        // Keep scheduled water reminders in sync without resetting the timer on cold starts or unrelated edits.
+        viewModelScope.launch {
+            var previousConfig: ReminderScheduleConfig? = null
+            repository.getUserSettings()
+                .filterNotNull()
+                .distinctUntilChangedBy { it.toReminderScheduleConfig() }
+                .collect { settings ->
+                    val currentConfig = settings.toReminderScheduleConfig()
+                    val forceReplace = previousConfig != null
+                    previousConfig = currentConfig
+                    ReminderScheduler.schedule(getApplication(), settings, forceReplacePeriodic = forceReplace)
+                }
         }
     }
 

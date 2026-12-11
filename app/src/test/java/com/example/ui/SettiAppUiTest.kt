@@ -8,10 +8,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.example.SettiFlowScaffold
@@ -29,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -233,5 +237,65 @@ class SettiAppUiTest {
 
         composeTestRule.onNodeWithTag("btn_snooze_reminder").performScrollTo().performClick()
         assertTrue(snoozed)
+    }
+
+    @Test
+    fun historyScreen_displaysWeeklyChartAndFiltersLogsAndSupportsQuickPresets() {
+        var addedAmount: Int? = null
+        val now = System.currentTimeMillis()
+        val todayStr = HydrationAnalytics.formatDate(now)
+        val threeDaysAgoMs = now - TimeUnit.DAYS.toMillis(3)
+        val threeDaysAgoStr = HydrationAnalytics.formatDate(threeDaysAgoMs)
+        val tenDaysAgoMs = now - TimeUnit.DAYS.toMillis(10)
+        val tenDaysAgoStr = HydrationAnalytics.formatDate(tenDaysAgoMs)
+
+        val logs = listOf(
+            WaterLog(id = 10, amountMl = 2000, timestamp = now, dateString = todayStr),
+            WaterLog(id = 11, amountMl = 500, timestamp = threeDaysAgoMs, dateString = threeDaysAgoStr),
+            WaterLog(id = 12, amountMl = 300, timestamp = tenDaysAgoMs, dateString = tenDaysAgoStr)
+        )
+
+        composeTestRule.setContent {
+            SettiFlowTheme {
+                HistoryScreen(
+                    userSettings = UserSettings(dailyGoalGlasses = 8, glassSizeMl = 250),
+                    allLogs = logs,
+                    onDeleteLog = {},
+                    onAddCustomLog = { addedAmount = it }
+                )
+            }
+        }
+
+        // Stats and weekly chart are rendered
+        composeTestRule.onNodeWithTag("best_streak_count").assertTextEquals("🏆 1 j")
+        composeTestRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("weekly_chart_card"))
+        composeTestRule.onNodeWithTag("weekly_chart_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("day_bar_$todayStr").assertIsDisplayed()
+
+        // Default ALL filter displays all 3 logs
+        composeTestRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("log_item_12"))
+        composeTestRule.onNodeWithTag("log_item_12").assertIsDisplayed()
+
+        // Switch to WEEK filter -> hides 10-day-old log, keeps today & 3-day-old
+        composeTestRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("filter_week"))
+        composeTestRule.onNodeWithTag("filter_week").performClick()
+        composeTestRule.onNodeWithTag("log_item_12").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("log_item_11"))
+        composeTestRule.onNodeWithTag("log_item_11").assertIsDisplayed()
+
+        // Switch to TODAY filter -> keeps only today's log
+        composeTestRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("filter_today"))
+        composeTestRule.onNodeWithTag("filter_today").performClick()
+        composeTestRule.onNodeWithTag("log_item_11").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("log_item_10"))
+        composeTestRule.onNodeWithTag("log_item_10").assertIsDisplayed()
+
+        // Open manual add dialog and tap quick-add 500 ml preset
+        composeTestRule.onNodeWithTag("history_list").performScrollToNode(hasTestTag("btn_add_manual_log"))
+        composeTestRule.onNodeWithTag("btn_add_manual_log").performClick()
+        composeTestRule.onNodeWithTag("preset_amount_500").performClick()
+        composeTestRule.onNodeWithTag("btn_confirm_manual_log").performClick()
+
+        assertEquals(500, addedAmount)
     }
 }

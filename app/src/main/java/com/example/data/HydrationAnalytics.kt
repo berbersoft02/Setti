@@ -42,6 +42,28 @@ data class HydrationStats(
 )
 
 /**
+ * Filter options for the water intake log history list.
+ */
+enum class HistoryFilter {
+    TODAY,
+    WEEK,
+    ALL
+}
+
+/**
+ * Single day entry in a rolling multi-day hydration bar chart.
+ */
+data class WeeklyDayBar(
+    val dateString: String,
+    val dayLabel: String,
+    val totalMl: Int,
+    val goalMl: Int,
+    val percentage: Int,
+    val isGoalAchieved: Boolean,
+    val isToday: Boolean
+)
+
+/**
  * Pure domain logic for hydration statistics, streak calculations,
  * and safety monitoring rules.
  */
@@ -353,6 +375,85 @@ object HydrationAnalytics {
             "Heures silencieuses désactivées"
         } else {
             "Silence actif de ${startHour}h à ${endHour}h"
+        }
+    }
+
+    /**
+     * Builds a chronological series of [days] consecutive daily entries ending on [referenceDate],
+     * filling days without logs as 0 ml so charts stay continuous.
+     */
+    fun computeRecentDaysSeries(
+        logs: List<WaterLog>,
+        goalMl: Int,
+        days: Int = 7,
+        referenceDate: String = formatDate(System.currentTimeMillis())
+    ): List<WeeklyDayBar> {
+        val window = buildRecentDateWindow(days, referenceDate)
+        if (window.isEmpty()) return emptyList()
+
+        val summaryByDate = computeDailySummaries(logs, goalMl).associateBy { it.dateString }
+        val weekdayFormat = SimpleDateFormat("EEE", Locale.FRENCH)
+
+        return window.mapIndexed { index, (dateStr, date) ->
+            val summary = summaryByDate[dateStr]
+            val totalMl = summary?.totalMl ?: 0
+            val percentage = if (goalMl > 0) ((totalMl.toFloat() / goalMl) * 100).toInt() else 0
+            val shortLabel = weekdayFormat.format(date)
+                .replace(".", "")
+                .trim()
+                .replaceFirstChar { it.titlecase(Locale.FRENCH) }
+                .take(3)
+
+            WeeklyDayBar(
+                dateString = dateStr,
+                dayLabel = shortLabel,
+                totalMl = totalMl,
+                goalMl = goalMl,
+                percentage = percentage,
+                isGoalAchieved = goalMl > 0 && totalMl >= goalMl,
+                isToday = index == window.lastIndex
+            )
+        }
+    }
+
+    /**
+     * Filters water logs according to the selected [HistoryFilter] relative to [referenceDate].
+     */
+    fun filterLogs(
+        logs: List<WaterLog>,
+        filter: HistoryFilter,
+        referenceDate: String = formatDate(System.currentTimeMillis())
+    ): List<WaterLog> {
+        return when (filter) {
+            HistoryFilter.ALL -> logs
+            HistoryFilter.TODAY -> logs.filter { it.dateString == referenceDate }
+            HistoryFilter.WEEK -> {
+                val recentDates = buildRecentDateWindow(days = 7, referenceDate = referenceDate)
+                    .map { it.first }
+                    .toSet()
+                if (recentDates.isEmpty()) emptyList() else logs.filter { it.dateString in recentDates }
+            }
+        }
+    }
+
+    private fun buildRecentDateWindow(
+        days: Int,
+        referenceDate: String
+    ): List<Pair<String, Date>> {
+        if (days <= 0) return emptyList()
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val refDate = try {
+            sdf.parse(referenceDate) ?: return emptyList()
+        } catch (_: Exception) {
+            return emptyList()
+        }
+
+        val cal = Calendar.getInstance()
+        return (-(days - 1)..0).map { offset ->
+            cal.time = refDate
+            cal.add(Calendar.DAY_OF_YEAR, offset)
+            val date = cal.time
+            sdf.format(date) to date
         }
     }
 }

@@ -158,4 +158,27 @@ class UserSettingsTest {
         assertEquals(23, clean.quietHoursEnd)
         assertEquals("+33612345678", clean.emergencyContactPhone)
     }
+
+    @Test
+    fun toReminderScheduleConfig_ignoresUnrelatedProfileAndGoalFields() {
+        val base = UserSettings(
+            dailyGoalGlasses = 8,
+            glassSizeMl = 250,
+            userName = "Setti",
+            reminderEnabled = true,
+            reminderIntervalMinutes = 120,
+            emergencyContactPhone = " +33612345678 "
+        )
+        val unrelatedEdit = base.copy(
+            dailyGoalGlasses = 10,
+            glassSizeMl = 300,
+            userName = "Mamie",
+            quietHoursStart = 22
+        )
+        val intervalEdit = base.copy(reminderIntervalMinutes = 60)
+
+        assertEquals(base.toReminderScheduleConfig(), unrelatedEdit.toReminderScheduleConfig())
+        assertEquals("+33612345678", base.toReminderScheduleConfig().emergencyContactPhone)
+        assertFalse(base.toReminderScheduleConfig() == intervalEdit.toReminderScheduleConfig())
+    }
 }
