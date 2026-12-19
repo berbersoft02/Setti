@@ -20,7 +20,11 @@ object ReminderScheduler {
     private const val MIN_PERIOD_MINUTES = 15L
     private const val SNOOZE_DELAY_MINUTES = 30L
 
-    fun schedule(context: Context, settings: UserSettings) {
+    fun schedule(
+        context: Context,
+        settings: UserSettings,
+        forceReplacePeriodic: Boolean = false
+    ) {
         ensureChannel(context)
         val workManager = WorkManager.getInstance(context)
 
@@ -38,9 +42,15 @@ object ReminderScheduler {
             .setInitialDelay(intervalMinutes.toLong(), TimeUnit.MINUTES)
             .build()
 
+        val policy = if (forceReplacePeriodic) {
+            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE
+        } else {
+            ExistingPeriodicWorkPolicy.KEEP
+        }
+
         workManager.enqueueUniquePeriodicWork(
             WATER_REMINDER_WORK,
-            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+            policy,
             request
         )
 

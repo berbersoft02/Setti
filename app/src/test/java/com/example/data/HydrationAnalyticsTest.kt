@@ -456,4 +456,83 @@ class HydrationAnalyticsTest {
             HydrationAnalytics.formatQuietHoursSummary(8, 8)
         )
     }
+
+    // --- Weekly Series & History Filtering Tests ---
+
+    @Test
+    fun computeRecentDaysSeries_returnsContinuousSevenDaySeriesInChronologicalOrder() {
+        val todayStr = dateOffset(0)
+        val twoDaysAgoStr = dateOffset(-2)
+        val tenDaysAgoStr = dateOffset(-10)
+
+        val logs = listOf(
+            WaterLog(id = 1, amountMl = 2000, timestamp = timestampFor(0), dateString = todayStr),
+            WaterLog(id = 2, amountMl = 750, timestamp = timestampFor(-2), dateString = twoDaysAgoStr),
+            WaterLog(id = 3, amountMl = 2500, timestamp = timestampFor(-10), dateString = tenDaysAgoStr)
+        )
+
+        val series = HydrationAnalytics.computeRecentDaysSeries(
+            logs = logs,
+            goalMl = 2000,
+            days = 7,
+            referenceDate = todayStr
+        )
+
+        assertEquals(7, series.size)
+        assertEquals(dateOffset(-6), series.first().dateString)
+        assertEquals(todayStr, series.last().dateString)
+        assertTrue(series.last().isToday)
+        assertFalse(series.first().isToday)
+
+        val todayBar = series.last()
+        assertEquals(2000, todayBar.totalMl)
+        assertEquals(100, todayBar.percentage)
+        assertTrue(todayBar.isGoalAchieved)
+
+        val twoDaysAgoBar = series.first { it.dateString == twoDaysAgoStr }
+        assertEquals(750, twoDaysAgoBar.totalMl)
+        assertFalse(twoDaysAgoBar.isGoalAchieved)
+
+        val emptyGapBar = series.first { it.dateString == dateOffset(-1) }
+        assertEquals(0, emptyGapBar.totalMl)
+        assertEquals(0, emptyGapBar.percentage)
+        assertFalse(emptyGapBar.isGoalAchieved)
+    }
+
+    @Test
+    fun computeRecentDaysSeries_handlesInvalidDateOrNonPositiveDays() {
+        assertTrue(HydrationAnalytics.computeRecentDaysSeries(emptyList(), 2000, days = 0).isEmpty())
+        assertTrue(
+            HydrationAnalytics.computeRecentDaysSeries(
+                emptyList(),
+                2000,
+                days = 7,
+                referenceDate = "invalid-date"
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun filterLogs_filtersTodayWeekAndAllCorrectly() {
+        val todayStr = dateOffset(0)
+        val threeDaysAgoStr = dateOffset(-3)
+        val sixDaysAgoStr = dateOffset(-6)
+        val sevenDaysAgoStr = dateOffset(-7)
+
+        val logs = listOf(
+            WaterLog(id = 1, amountMl = 250, timestamp = timestampFor(0), dateString = todayStr),
+            WaterLog(id = 2, amountMl = 300, timestamp = timestampFor(-3), dateString = threeDaysAgoStr),
+            WaterLog(id = 3, amountMl = 200, timestamp = timestampFor(-6), dateString = sixDaysAgoStr),
+            WaterLog(id = 4, amountMl = 500, timestamp = timestampFor(-7), dateString = sevenDaysAgoStr)
+        )
+
+        val todayFiltered = HydrationAnalytics.filterLogs(logs, HistoryFilter.TODAY, todayStr)
+        assertEquals(listOf(1), todayFiltered.map { it.id })
+
+        val weekFiltered = HydrationAnalytics.filterLogs(logs, HistoryFilter.WEEK, todayStr)
+        assertEquals(listOf(1, 2, 3), weekFiltered.map { it.id })
+
+        val allFiltered = HydrationAnalytics.filterLogs(logs, HistoryFilter.ALL, todayStr)
+        assertEquals(listOf(1, 2, 3, 4), allFiltered.map { it.id })
+    }
 }
