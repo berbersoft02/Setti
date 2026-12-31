@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import com.example.AlarmScreen
 import com.example.SettiFlowScaffold
 import com.example.data.HydrationAnalytics
 import com.example.data.UserSettings
@@ -297,5 +298,56 @@ class SettiAppUiTest {
         composeTestRule.onNodeWithTag("btn_confirm_manual_log").performClick()
 
         assertEquals(500, addedAmount)
+    }
+
+    @Test
+    fun alarmScreen_personalizesGreetingAndTriggersDrinkSnoozeDismissCallbacks() {
+        var confirmed = false
+        var snoozed = false
+        var dismissed = false
+
+        composeTestRule.setContent {
+            SettiFlowTheme {
+                AlarmScreen(
+                    userName = "  Mamie Azza  ",
+                    glassSizeMl = 350,
+                    onConfirmDrink = { confirmed = true },
+                    onSnooze = { snoozed = true },
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("alarm_greeting")
+            .assertTextEquals("Mamie Azza,\nc'est l'heure\nde boire !")
+        composeTestRule.onNodeWithText("J'ai bu (+350 ml)").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("btn_alarm_drink").performScrollTo().performClick()
+        assertTrue(confirmed)
+
+        composeTestRule.onNodeWithTag("btn_alarm_snooze").performScrollTo().performClick()
+        assertTrue(snoozed)
+
+        composeTestRule.onNodeWithTag("btn_alarm_dismiss").performScrollTo().performClick()
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun alarmScreen_fallsBackToSettiWhenUserNameIsBlank() {
+        composeTestRule.setContent {
+            SettiFlowTheme {
+                AlarmScreen(
+                    userName = "   ",
+                    glassSizeMl = 250,
+                    onConfirmDrink = {},
+                    onSnooze = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("alarm_greeting")
+            .assertTextEquals("Setti,\nc'est l'heure\nde boire !")
+        composeTestRule.onNodeWithText("J'ai bu (+250 ml)").assertIsDisplayed()
     }
 }
