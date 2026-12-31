@@ -535,4 +535,46 @@ class HydrationAnalyticsTest {
         val allFiltered = HydrationAnalytics.filterLogs(logs, HistoryFilter.ALL, todayStr)
         assertEquals(listOf(1, 2, 3, 4), allFiltered.map { it.id })
     }
+
+    // --- Alarm & Notification Personalization Tests ---
+
+    @Test
+    fun normalizeUserName_trimsWhitespaceAndFallsBackOnBlank() {
+        assertEquals("Mamie Azza", HydrationAnalytics.normalizeUserName("  Mamie Azza  "))
+        assertEquals("Setti", HydrationAnalytics.normalizeUserName(""))
+        assertEquals("Setti", HydrationAnalytics.normalizeUserName("   "))
+    }
+
+    @Test
+    fun formatAlarmGreetingAndSpeech_personalizeWithFallback() {
+        assertEquals(
+            "Mamie Azza,\nc'est l'heure\nde boire !",
+            HydrationAnalytics.formatAlarmGreeting("  Mamie Azza ")
+        )
+        assertEquals(
+            "Setti,\nc'est l'heure\nde boire !",
+            HydrationAnalytics.formatAlarmGreeting(" ")
+        )
+
+        assertEquals(
+            "Mamie Azza, c'est l'heure de boire ton eau ! Bois un petit verre d'eau s'il te plaît.",
+            HydrationAnalytics.formatAlarmSpeech("Mamie Azza")
+        )
+        assertEquals(
+            "Setti, c'est l'heure de boire ton eau ! Bois un petit verre d'eau s'il te plaît.",
+            HydrationAnalytics.formatAlarmSpeech("")
+        )
+    }
+
+    @Test
+    fun formatReminderNotificationTitle_includesNormalizedUserName() {
+        assertEquals(
+            "Azza, c'est l'heure de boire de l'eau ! 💧",
+            HydrationAnalytics.formatReminderNotificationTitle(" Azza ")
+        )
+        assertEquals(
+            "Setti, c'est l'heure de boire de l'eau ! 💧",
+            HydrationAnalytics.formatReminderNotificationTitle("")
+        )
+    }
 }

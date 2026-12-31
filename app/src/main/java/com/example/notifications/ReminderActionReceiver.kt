@@ -1,6 +1,5 @@
 package com.example.notifications
 
-import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -25,22 +24,17 @@ class ReminderActionReceiver : BroadcastReceiver() {
                         val settings = dao.getUserSettingsDirect()
                         dao.insertLog(WaterLog(amountMl = settings?.glassSizeMl ?: DEFAULT_GLASS_ML))
                     } finally {
-                        cancelNotification(context)
+                        ReminderScheduler.cancelNotification(context)
                         pendingResult.finish()
                     }
                 }
             }
 
             ACTION_SNOOZE -> {
-                cancelNotification(context)
+                ReminderScheduler.cancelNotification(context)
                 ReminderScheduler.snooze(context)
             }
         }
-    }
-
-    private fun cancelNotification(context: Context) {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.cancel(WaterReminderWorker.NOTIFICATION_ID)
     }
 
     companion object {

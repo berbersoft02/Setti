@@ -379,6 +379,36 @@ object HydrationAnalytics {
     }
 
     /**
+     * Normalizes a display name for reminders and voice feedback, falling back to "Setti".
+     */
+    fun normalizeUserName(userName: String): String {
+        return userName.trim().ifBlank { "Setti" }
+    }
+
+    /**
+     * Formats the multi-line greeting displayed on the full-screen alarm UI.
+     */
+    fun formatAlarmGreeting(userName: String): String {
+        return "${normalizeUserName(userName)},\nc'est l'heure\nde boire !"
+    }
+
+    /**
+     * Formats the spoken TTS prompt for the hydration alarm.
+     */
+    fun formatAlarmSpeech(userName: String): String {
+        val name = normalizeUserName(userName)
+        return "$name, c'est l'heure de boire ton eau ! Bois un petit verre d'eau s'il te plaît."
+    }
+
+    /**
+     * Formats the reminder notification title with the user's name.
+     */
+    fun formatReminderNotificationTitle(userName: String): String {
+        val name = normalizeUserName(userName)
+        return "$name, c'est l'heure de boire de l'eau ! 💧"
+    }
+
+    /**
      * Builds a chronological series of [days] consecutive daily entries ending on [referenceDate],
      * filling days without logs as 0 ml so charts stay continuous.
      */

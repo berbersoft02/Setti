@@ -99,4 +99,9 @@ object ReminderScheduler {
             manager.createNotificationChannel(channel)
         }
     }
+
+    fun cancelNotification(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(WaterReminderWorker.NOTIFICATION_ID)
+    }
 }

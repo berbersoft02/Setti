@@ -10,9 +10,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.AlarmActivity
 import com.example.R
-import com.example.MainActivity
 import com.example.data.AppDatabase
+import com.example.data.HydrationAnalytics
 import com.example.data.UserSettings
 import java.util.Calendar
 
@@ -50,10 +51,13 @@ class WaterReminderWorker(appContext: Context, params: WorkerParameters) :
 
     private fun showReminderNotification(settings: UserSettings) {
         val context = applicationContext
+        val cleanSettings = settings.sanitized()
 
-        // Launch fullscreen alarm activity
-        val alarmIntent = Intent(context, com.example.AlarmActivity::class.java).apply {
+        // Launch fullscreen alarm activity with personalized user details
+        val alarmIntent = Intent(context, AlarmActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(AlarmActivity.EXTRA_USER_NAME, cleanSettings.userName)
+            putExtra(AlarmActivity.EXTRA_GLASS_SIZE_ML, cleanSettings.glassSizeMl)
         }
 
         val fullScreenPendingIntent = PendingIntent.getActivity(
@@ -81,8 +85,8 @@ class WaterReminderWorker(appContext: Context, params: WorkerParameters) :
 
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("C'est l'heure de boire de l'eau ! 💧")
-            .setContentText("Prenez un verre de ${settings.glassSizeMl} ml pour atteindre votre objectif du jour.")
+            .setContentTitle(HydrationAnalytics.formatReminderNotificationTitle(cleanSettings.userName))
+            .setContentText("Prenez un verre de ${cleanSettings.glassSizeMl} ml pour atteindre votre objectif du jour.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(false)
@@ -95,8 +99,12 @@ class WaterReminderWorker(appContext: Context, params: WorkerParameters) :
 
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
 
-        // Also start the alarm activity directly
-        context.startActivity(alarmIntent)
+        // Attempt direct launch when allowed; fullScreenIntent covers lockscreen/background cases.
+        try {
+            context.startActivity(alarmIntent)
+        } catch (_: Exception) {
+            // Background activity launch may be restricted on newer Android versions.
+        }
     }
 
     companion object {

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
@@ -10,32 +11,68 @@ import android.os.Vibrator
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import com.example.data.AppDatabase
+import com.example.data.HydrationAnalytics
+import com.example.data.WaterLog
+import com.example.notifications.ReminderScheduler
 import com.example.ui.theme.SettiFlowTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.*
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 class AlarmActivity : ComponentActivity() {
 
@@ -44,9 +81,20 @@ class AlarmActivity : ComponentActivity() {
     private var vibrator: Vibrator? = null
     private var audioManager: AudioManager? = null
     private var originalVolume: Int = 0
+    private var isVolumeRestored: Boolean = false
+    private var isActionHandled: Boolean = false
+
+    private var ttsRepeatJob: Job? = null
+    private var alarmAutoDismissJob: Job? = null
+
+    private val userNameState = mutableStateOf("Setti")
+    private val glassSizeMlState = mutableIntStateOf(DEFAULT_GLASS_SIZE_ML)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        applyIntentExtras(intent)
+        loadMissingSettingsIfNeeded(intent)
 
         // Initialize audio components
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
@@ -61,11 +109,13 @@ class AlarmActivity : ComponentActivity() {
 
         // Initialize TTS
         tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
+            if (status == TextToSpeech.SUCCESS && !isActionHandled && !isFinishing) {
                 tts?.language = Locale.FRENCH
                 lifecycleScope.launch {
                     delay(500)
-                    speakReminder()
+                    if (!isActionHandled && !isFinishing) {
+                        speakReminder()
+                    }
                 }
             }
         }
@@ -79,25 +129,63 @@ class AlarmActivity : ComponentActivity() {
         setContent {
             SettiFlowTheme {
                 AlarmScreen(
-                    onDismiss = { finishAlarm() }
+                    userName = userNameState.value,
+                    glassSizeMl = glassSizeMlState.intValue,
+                    onConfirmDrink = { confirmDrink() },
+                    onSnooze = { snoozeAlarm() },
+                    onDismiss = { dismissAlarm() }
                 )
             }
         }
 
-        // Auto-dismiss after 3 minutes OR repeat if not dismissed
-        lifecycleScope.launch {
-            repeat(3) { repetition ->
+        // Auto-dismiss after 3 repetitions (9 minutes total) if not handled
+        alarmAutoDismissJob = lifecycleScope.launch {
+            repeat(3) {
                 delay(180_000) // 3 minutes
-                if (!isFinishing) {
-                    // Restart alarm sounds and voice
+                if (!isFinishing && !isActionHandled) {
                     ringtone?.play()
                     startVibration()
                     speakReminder()
                 }
             }
-            // Final auto-dismiss after 3 repetitions (9 minutes total)
-            if (!isFinishing) {
-                finishAlarm()
+            if (!isFinishing && !isActionHandled) {
+                dismissAlarm()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIntentExtras(intent)
+        loadMissingSettingsIfNeeded(intent)
+    }
+
+    private fun applyIntentExtras(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_USER_NAME)?.let { extraName ->
+            userNameState.value = HydrationAnalytics.normalizeUserName(extraName)
+        }
+        val extraGlass = intent?.getIntExtra(EXTRA_GLASS_SIZE_ML, -1) ?: -1
+        if (extraGlass > 0) {
+            glassSizeMlState.intValue = extraGlass.coerceIn(50, 1000)
+        }
+    }
+
+    private fun loadMissingSettingsIfNeeded(intent: Intent?) {
+        val hasName = intent?.hasExtra(EXTRA_USER_NAME) == true
+        val hasGlassSize = (intent?.getIntExtra(EXTRA_GLASS_SIZE_ML, -1) ?: -1) > 0
+        if (hasName && hasGlassSize) return
+
+        lifecycleScope.launch {
+            val settings = withContext(Dispatchers.IO) {
+                AppDatabase.getDatabase(applicationContext).waterDao().getUserSettingsDirect()
+            } ?: return@launch
+            val clean = settings.sanitized()
+            if (!hasName) {
+                userNameState.value = clean.userName
+            }
+            if (!hasGlassSize) {
+                glassSizeMlState.intValue = clean.glassSizeMl
             }
         }
     }
@@ -129,63 +217,97 @@ class AlarmActivity : ComponentActivity() {
     }
 
     private fun speakReminder() {
-        val userName = "Setti"
-        val message = "$userName, c'est l'heure de boire ton eau ! Bois un petit verre d'eau s'il te plaît."
+        val message = HydrationAnalytics.formatAlarmSpeech(userNameState.value)
         tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "WATER_REMINDER")
 
-        // Repeat the message 3 times with delays
-        lifecycleScope.launch {
-            repeat(2) {
+        ttsRepeatJob?.cancel()
+        ttsRepeatJob = lifecycleScope.launch {
+            repeat(2) { index ->
                 delay(5000)
-                tts?.speak(message, TextToSpeech.QUEUE_ADD, null, "WATER_REMINDER_$it")
+                if (!isFinishing && !isActionHandled) {
+                    tts?.speak(message, TextToSpeech.QUEUE_ADD, null, "WATER_REMINDER_$index")
+                }
             }
         }
     }
 
-    private fun finishAlarm() {
-        // Stop all alarms
+    private fun stopAlarmMedia() {
+        ttsRepeatJob?.cancel()
+        alarmAutoDismissJob?.cancel()
         ringtone?.stop()
         vibrator?.cancel()
         tts?.stop()
 
-        // Restore original volume
-        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
+        if (!isVolumeRestored) {
+            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
+            isVolumeRestored = true
+        }
+    }
 
+    private fun confirmDrink() {
+        if (isActionHandled) return
+        isActionHandled = true
+        stopAlarmMedia()
+
+        val amountMl = glassSizeMlState.intValue
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                AppDatabase.getDatabase(applicationContext)
+                    .waterDao()
+                    .insertLog(WaterLog(amountMl = amountMl))
+            }
+            ReminderScheduler.cancelNotification(this@AlarmActivity)
+            finish()
+        }
+    }
+
+    private fun snoozeAlarm() {
+        if (isActionHandled) return
+        isActionHandled = true
+        stopAlarmMedia()
+        ReminderScheduler.cancelNotification(this)
+        ReminderScheduler.snooze(this)
+        finish()
+    }
+
+    private fun dismissAlarm() {
+        if (isActionHandled) return
+        isActionHandled = true
+        stopAlarmMedia()
+        ReminderScheduler.cancelNotification(this)
         finish()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        stopAlarmMedia()
         tts?.shutdown()
-        ringtone?.stop()
-        vibrator?.cancel()
-        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, originalVolume, 0)
+    }
+
+    companion object {
+        const val EXTRA_USER_NAME = "extra_user_name"
+        const val EXTRA_GLASS_SIZE_ML = "extra_glass_size_ml"
+        private const val DEFAULT_GLASS_SIZE_ML = 250
     }
 }
 
 @Composable
-fun AlarmScreen(onDismiss: () -> Unit) {
-    // Pulsing animation for the water drop
+fun AlarmScreen(
+    userName: String = "Setti",
+    glassSizeMl: Int = 250,
+    onConfirmDrink: () -> Unit = {},
+    onSnooze: () -> Unit = {},
+    onDismiss: () -> Unit
+) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val scale by infiniteTransition.animateFloat(
         initialValue = 1f,
-        targetValue = 1.15f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
             animation = tween(1200, easing = EaseInOut),
             repeatMode = RepeatMode.Reverse
         ),
         label = "scale"
-    )
-
-    // Gradient animé
-    val gradientOffset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1000f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(6000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "gradient"
     )
 
     Box(
@@ -200,13 +322,7 @@ fun AlarmScreen(onDismiss: () -> Unit) {
                         Color(0xFF93C5FD)
                     )
                 )
-            )
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() }
-            ) {
-                onDismiss()
-            },
+            ),
         contentAlignment = Alignment.Center
     ) {
         // Bulles animées en arrière-plan
@@ -237,41 +353,42 @@ fun AlarmScreen(onDismiss: () -> Unit) {
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceEvenly,
+            verticalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(48.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 40.dp)
         ) {
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Message vocal visible en gros
             Text(
-                text = "Setti,\nc'est l'heure\nde boire !",
+                text = HydrationAnalytics.formatAlarmGreeting(userName),
+                modifier = Modifier.testTag("alarm_greeting"),
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontWeight = FontWeight.Black,
-                    fontSize = 48.sp,
+                    fontSize = 44.sp,
                     color = Color.White,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    lineHeight = 56.sp,
-                    shadow = androidx.compose.ui.graphics.Shadow(
+                    textAlign = TextAlign.Center,
+                    lineHeight = 52.sp,
+                    shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.5f),
-                        offset = androidx.compose.ui.geometry.Offset(4f, 8f),
+                        offset = Offset(4f, 8f),
                         blurRadius = 16f
                     )
                 )
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Giant animated water drop icon with 3D effect
+            // Animated water drop icon
             Box(
                 modifier = Modifier
-                    .size(300.dp * scale)
+                    .size(190.dp * scale)
                     .shadow(
-                        elevation = 40.dp,
+                        elevation = 32.dp,
                         shape = CircleShape,
                         spotColor = Color.Cyan.copy(alpha = 0.6f)
-                    ),
+                    )
+                    .testTag("alarm_water_icon"),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -282,25 +399,89 @@ fun AlarmScreen(onDismiss: () -> Unit) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            // Senior-friendly action buttons
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Button(
+                    onClick = onConfirmDrink,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .testTag("btn_alarm_drink"),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF1E3A8A)
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WaterDrop,
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Text(
+                            text = "J'ai bu (+${glassSizeMl} ml)",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Black,
+                                fontSize = 22.sp
+                            )
+                        )
+                    }
+                }
 
-            // Texte d'instruction simple
-            Text(
-                text = "Touche n'importe où\npour confirmer",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.W600,
-                    fontSize = 28.sp,
-                    color = Color.White.copy(alpha = 0.95f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    shadow = androidx.compose.ui.graphics.Shadow(
-                        color = Color.Black.copy(alpha = 0.4f),
-                        offset = androidx.compose.ui.geometry.Offset(2f, 4f),
-                        blurRadius = 8f
+                OutlinedButton(
+                    onClick = onSnooze,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .testTag("btn_alarm_snooze"),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(2.dp, Color.White),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.14f),
+                        contentColor = Color.White
                     )
-                )
-            )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccessTime,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            text = "Plus tard (30 min)",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp
+                            )
+                        )
+                    }
+                }
 
-            Spacer(modifier = Modifier.height(40.dp))
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("btn_alarm_dismiss"),
+                    colors = ButtonDefaults.textButtonColors(contentColor = Color.White.copy(alpha = 0.9f))
+                ) {
+                    Text(
+                        text = "Fermer",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                }
+            }
         }
     }
 }
